@@ -1,9 +1,9 @@
 Package: com.tsangbaby.randomiconsflip
 Name: Random Icon Flip
 Depends: firmware (>= 15.0), mobilesubstrate
-Version: 0.1.0
+Version: 0.1.1
 Architecture: iphoneos-arm
-Description: Randomly animates visible Home Screen icons, including Rocket Launch and Slingshot. Swift-core rewrite for iOS 15 and later.
+Description: Randomly animates one to three visible Home Screen icons per batch, including Rocket Launch and Slingshot. Swift-core rewrite for iOS 15 and later.
 Maintainer: Tsangbaby
 Author: Tsangbaby
 Icon: https://tsangbaby.github.io/Icon/RandomIconFlip.png

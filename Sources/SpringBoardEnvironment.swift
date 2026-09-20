@@ -8,16 +8,22 @@ final class SpringBoardEnvironment {
         self.application = application
     }
 
-    func randomAnimationTarget() -> UIView? {
+    func randomAnimationTargets(count: Int) -> [UIView] {
         precondition(Thread.isMainThread)
 
-        guard isSafeToAnimateHomeScreen() else {
-            return nil
+        guard count > 0, isSafeToAnimateHomeScreen() else {
+            return []
         }
 
-        return visibleIconViews()
+        var seen = Set<ObjectIdentifier>()
+        let targets = visibleIconViews()
             .compactMap { animationView(for: $0) }
-            .randomElement()
+            .filter { view in
+                seen.insert(ObjectIdentifier(view)).inserted
+            }
+            .shuffled()
+
+        return Array(targets.prefix(count))
     }
 
     private func isSafeToAnimateHomeScreen() -> Bool {

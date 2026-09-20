@@ -23,6 +23,7 @@ public final class RandomFlipManager: NSObject {
 
     private static let initialDelay: TimeInterval = 1.5
     private static let requiredConsecutiveReadyTicks = 2
+    private static let animationCountPool: [Int] = [1, 1, 1, 2, 2, 3]
     private static let animationPool: [IconAnimationStyle] = [
         .flip,
         .bounce, .bounce,
@@ -45,7 +46,7 @@ public final class RandomFlipManager: NSObject {
     private var consecutiveReadyTicks = 0
     private var scheduleGeneration: UInt64 = 0
     private var animationSequence: UInt64 = 0
-    private weak var activeAnimationView: UIView?
+    private var activeAnimationViewIDs = Set<ObjectIdentifier>()
 
     private init(environment: SpringBoardEnvironment) {
         self.environment = environment
@@ -139,8 +140,14 @@ public final class RandomFlipManager: NSObject {
             return
         }
 
-        guard !UIAccessibility.isReduceMotionEnabled,
-              let animationView = environment.randomAnimationTarget() else {
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            consecutiveReadyTicks = 0
+            return
+        }
+
+        let requestedCount = Self.animationCountPool.randomElement() ?? 1
+        let animationViews = environment.randomAnimationTargets(count: requestedCount)
+        guard !animationViews.isEmpty else {
             consecutiveReadyTicks = 0
             return
         }
@@ -153,48 +160,56 @@ public final class RandomFlipManager: NSObject {
             return
         }
 
-        beginAnimation(on: animationView)
+        beginAnimationBatch(on: animationViews)
     }
 
-    private func beginAnimation(on view: UIView) {
+    private func beginAnimationBatch(on views: [UIView]) {
         precondition(Thread.isMainThread)
 
+        guard !views.isEmpty else {
+            return
+        }
+
         isAnimating = true
-        activeAnimationView = view
         animationSequence &+= 1
 
         let token = animationSequence
-        let duration = Self.nextAnimationDuration()
-        let style = Self.animationPool.randomElement() ?? .flip
-        let completion: (Bool) -> Void = { [weak self, weak view] _ in
-            self?.finishAnimation(token: token, expectedView: view)
-        }
+        activeAnimationViewIDs = Set(views.map { ObjectIdentifier($0) })
 
-        switch style {
-        case .flip:
-            animateFlip(on: view, duration: duration, completion: completion)
-        case .bounce:
-            animateBounce(on: view, duration: duration, completion: completion)
-        case .wiggle:
-            animateWiggle(on: view, duration: duration, completion: completion)
-        case .rotation:
-            animateRotation(on: view, duration: duration, completion: completion)
-        case .horizontalShake:
-            animateHorizontalShake(on: view, duration: duration, completion: completion)
-        case .jumpLanding:
-            animateJumpLanding(on: view, duration: duration, completion: completion)
-        case .jelly:
-            animateJelly(on: view, duration: duration, completion: completion)
-        case .orbitSpiral:
-            animateOrbitSpiral(on: view, duration: duration, completion: completion)
-        case .flutterLeaf:
-            animateFlutterLeaf(on: view, duration: duration, completion: completion)
-        case .infinityDrift:
-            animateInfinityDrift(on: view, duration: duration, completion: completion)
-        case .rocketLaunch:
-            animateRocketLaunch(on: view, duration: duration, completion: completion)
-        case .slingshot:
-            animateSlingshot(on: view, duration: duration, completion: completion)
+        for view in views {
+            let viewID = ObjectIdentifier(view)
+            let duration = Self.nextAnimationDuration()
+            let style = Self.animationPool.randomElement() ?? .flip
+            let completion: (Bool) -> Void = { [weak self] _ in
+                self?.finishAnimation(token: token, viewID: viewID)
+            }
+
+            switch style {
+            case .flip:
+                animateFlip(on: view, duration: duration, completion: completion)
+            case .bounce:
+                animateBounce(on: view, duration: duration, completion: completion)
+            case .wiggle:
+                animateWiggle(on: view, duration: duration, completion: completion)
+            case .rotation:
+                animateRotation(on: view, duration: duration, completion: completion)
+            case .horizontalShake:
+                animateHorizontalShake(on: view, duration: duration, completion: completion)
+            case .jumpLanding:
+                animateJumpLanding(on: view, duration: duration, completion: completion)
+            case .jelly:
+                animateJelly(on: view, duration: duration, completion: completion)
+            case .orbitSpiral:
+                animateOrbitSpiral(on: view, duration: duration, completion: completion)
+            case .flutterLeaf:
+                animateFlutterLeaf(on: view, duration: duration, completion: completion)
+            case .infinityDrift:
+                animateInfinityDrift(on: view, duration: duration, completion: completion)
+            case .rocketLaunch:
+                animateRocketLaunch(on: view, duration: duration, completion: completion)
+            case .slingshot:
+                animateSlingshot(on: view, duration: duration, completion: completion)
+            }
         }
     }
 
@@ -726,20 +741,19 @@ public final class RandomFlipManager: NSObject {
         }
     }
 
-    private func finishAnimation(token: UInt64, expectedView: UIView?) {
+    private func finishAnimation(token: UInt64, viewID: ObjectIdentifier) {
         precondition(Thread.isMainThread)
         guard isAnimating, animationSequence == token else {
             return
         }
 
-        if let expectedView = expectedView,
-           let activeAnimationView = activeAnimationView,
-           activeAnimationView !== expectedView {
+        guard activeAnimationViewIDs.remove(viewID) != nil else {
             return
         }
 
-        activeAnimationView = nil
-        isAnimating = false
+        if activeAnimationViewIDs.isEmpty {
+            isAnimating = false
+        }
     }
 
     private static func nextAttemptDelay() -> TimeInterval {

@@ -81,6 +81,76 @@ class RandomFlipSwiftSourceContract(unittest.TestCase):
         self.assertIn("consecutiveReadyTicks = 0", manager)
         self.assertGreaterEqual((manager + environment).count("@MainActor"), 2)
 
+    def test_multi_icon_batch_preserves_full_readiness_and_completion_ownership(self) -> None:
+        manager = (ROOT / "Sources" / "RandomFlipManager.swift").read_text(encoding="utf-8")
+        environment = (ROOT / "Sources" / "SpringBoardEnvironment.swift").read_text(encoding="utf-8")
+
+        count_pool = re.search(
+            r"private static let animationCountPool: \[Int\] = \[(.*?)\]",
+            manager,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(count_pool)
+        assert count_pool is not None
+        self.assertEqual(
+            [int(value) for value in re.findall(r"\d+", count_pool.group(1))],
+            [1, 1, 1, 2, 2, 3],
+        )
+
+        perform_tick = re.search(
+            r"private func performTick\(\) \{(.*?)\n    \}\n\n    private func beginAnimationBatch",
+            manager,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(perform_tick)
+        assert perform_tick is not None
+        tick_body = perform_tick.group(1)
+        target_selection = tick_body.index("environment.randomAnimationTargets(count: requestedCount)")
+        ready_count = tick_body.index("consecutiveReadyTicks = min(")
+        batch_start = tick_body.index("beginAnimationBatch(on: animationViews)")
+        self.assertLess(target_selection, ready_count)
+        self.assertLess(ready_count, batch_start)
+        self.assertLess(tick_body.index("UIAccessibility.isReduceMotionEnabled"), target_selection)
+
+        self.assertIn("func randomAnimationTargets(count: Int) -> [UIView]", environment)
+        self.assertNotIn("func randomAnimationTarget() -> UIView?", environment)
+        for contract in (
+            "guard count > 0, isSafeToAnimateHomeScreen() else",
+            "var seen = Set<ObjectIdentifier>()",
+            "seen.insert(ObjectIdentifier(view)).inserted",
+            ".shuffled()",
+            "Array(targets.prefix(count))",
+        ):
+            self.assertIn(contract, environment)
+
+        begin_batch = re.search(
+            r"private func beginAnimationBatch\(on views: \[UIView\]\) \{(.*?)\n    \}\n\n    private func animateFlip",
+            manager,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(begin_batch)
+        assert begin_batch is not None
+        batch_body = begin_batch.group(1)
+        self.assertIn("activeAnimationViewIDs = Set(views.map { ObjectIdentifier($0) })", batch_body)
+        self.assertIn("for view in views", batch_body)
+        self.assertIn("finishAnimation(token: token, viewID: viewID)", batch_body)
+
+        finish = re.search(
+            r"private func finishAnimation\(token: UInt64, viewID: ObjectIdentifier\) \{(.*?)\n    \}",
+            manager,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(finish)
+        assert finish is not None
+        finish_body = finish.group(1)
+        token_guard = finish_body.index("animationSequence == token")
+        consume = finish_body.index("activeAnimationViewIDs.remove(viewID) != nil")
+        batch_empty = finish_body.index("activeAnimationViewIDs.isEmpty")
+        release = finish_body.index("isAnimating = false")
+        self.assertLess(token_guard, consume)
+        self.assertLess(consume, batch_empty)
+        self.assertLess(batch_empty, release)
+
     def test_random_animation_pool_uses_twelve_transform_safe_styles(self) -> None:
         manager = (ROOT / "Sources" / "RandomFlipManager.swift").read_text(encoding="utf-8")
 
@@ -576,8 +646,8 @@ class RandomFlipSwiftSourceContract(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "build-roothide.yml").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
-        self.assertRegex(control, r"(?m)^Version: 0\.1\.0$")
-        self.assertRegex(makefile, r"(?m)^PACKAGE_VERSION = 0\.1\.0$")
+        self.assertRegex(control, r"(?m)^Version: 0\.1\.1$")
+        self.assertRegex(makefile, r"(?m)^PACKAGE_VERSION = 0\.1\.1$")
         self.assertRegex(control, r"(?m)^Maintainer: Tsangbaby$")
         self.assertRegex(control, r"(?m)^Author: Tsangbaby$")
         self.assertRegex(control, r"(?m)^Icon: https://tsangbaby\.github\.io/Icon/RandomIconFlip\.png$")
@@ -600,18 +670,19 @@ class RandomFlipSwiftSourceContract(unittest.TestCase):
         self.assertIn("actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683", workflow)
         self.assertIn("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", workflow)
         self.assertIn("com.tsangbaby.randomiconsflip", workflow)
-        self.assertIn('PACKAGE_VERSION: "0.1.0"', workflow)
+        self.assertIn('PACKAGE_VERSION: "0.1.1"', workflow)
         self.assertIn('grep -Eq "^Version: ${PACKAGE_VERSION}$" control', workflow)
         self.assertIn('grep -Eq "^PACKAGE_VERSION = ${PACKAGE_VERSION}$" Makefile', workflow)
         self.assertIn("Run source contracts", workflow)
         self.assertIn("python3 -B -m unittest discover -s tests -p 'test_*.py' -v", workflow)
-        self.assertIn("- 当前候选版本：RootHide `0.1.0`", readme)
+        self.assertIn("- 当前候选版本：RootHide `0.1.1`", readme)
+        self.assertIn("每次随机选择 1–3 个不重复图标", readme)
         self.assertIn("Infinity Drift / Figure Eight（∞ 漂移 / 8 字巡航）", readme)
         self.assertIn("Rocket Launch（火箭升空）", readme)
         self.assertIn("Slingshot（弹弓弹射）", readme)
         self.assertIn("`0.0.8` 是当前实机验证基线", readme)
-        self.assertIn("`0.1.0` 的 Rocket Launch / Slingshot 尚待实机验证", readme)
-        self.assertIn("PACKAGE_VERSION=0.1.0", readme)
+        self.assertIn("`0.1.1` 的多图标批次及 Rocket Launch / Slingshot 尚待实机验证", readme)
+        self.assertIn("PACKAGE_VERSION=0.1.1", readme)
         self.assertNotIn("PACKAGE_VERSION: 0.0.7", workflow)
         self.assertNotIn("0\\.0\\.6", workflow)
         self.assertNotIn("rootless", workflow.lower())
